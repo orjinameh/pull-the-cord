@@ -8,6 +8,8 @@ import "./ui.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => { $("notice").textContent = text; };
+/** Says why the game can't go on, and lets the menu stop waiting for it. */
+const fail = (text: string) => { say(text); document.body.dataset.failed = text; };
 /** The plain message, then what really failed, so that it can be traced. */
 const why = (e: unknown) => `${whyNot(e)} (${String(e instanceof Error ? e.message : e).slice(0, 120)})`;
 
@@ -15,7 +17,7 @@ const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
-  say(why(e));
+  fail(why(e));
   throw e;
 });
 // What the page does without a session needs only to know where Stellar is.
@@ -36,13 +38,14 @@ function on(id: string, doing: string, work: () => Promise<unknown>, next: strin
     if ($(id).ariaDisabled === "true") return;
     enable([]);
     $(id).setAttribute("aria-busy", "true");
+    delete document.body.dataset.failed;
     say(doing);
     try {
       await work();
       say(next === away ? (document.body.dataset.mode === "menu" ? "Pick how to play." : LENT) : next.length ? AT_HOME : "");
       enable(next);
     } catch (e) {
-      say(why(e));
+      fail(why(e));
       enable(id === "over" ? ["over", "home"] : away);
     } finally {
       $(id).removeAttribute("aria-busy");
@@ -133,8 +136,12 @@ async function end(pulled: boolean) {
     $("hand").textContent = "";
   };
   try {
-    await queue(() => trip.settle(pulled));
+    await queue(() => trip.settle(pulled)).catch(async (e) => {
+      // The thief or a try without an answer may have ended it already.
+      if (!(await trip.round())?.over) throw e;
+    });
     const r = await trip.round();
+    if (r?.burned) return burnt();
     if (r && !r.over) {
       say(`Missed! Pulls left: ${r.lives}`);
       document.body.dataset.miss = "1";
@@ -150,10 +157,10 @@ async function end(pulled: boolean) {
       : pulled ? `Out of pulls. The thief keeps ${r?.loot}.` : `Time. The thief keeps ${r?.loot}.`);
     enable(away);
   } catch (e) {
-    const r = await trip.round().catch(() => undefined);
-    if (r?.burned && r.ends === deadline) return burnt();
-    stop();
     say(why(e));
+    // The round is still open, so the clock tries again, for up to a minute.
+    if (Date.now() < Number(deadline) + 60_000) return enable(Date.now() < Number(deadline) ? ["pull"] : []);
+    stop();
     enable(away);
   } finally {
     busy = false;
@@ -216,24 +223,26 @@ on("home", "Closing the game", async () => {
   $("invite").hidden = true;
 }, flyby ? ["over"] : []);
 
-addBot(trip, queue, say);
+addBot(trip, queue, say, fail);
 say("Looking for your game");
 try {
   const { away: isLent, asked } = await trip.loan();
   // An account that is new has none.
   await trip.there().then((count) => { $("there").textContent = String(count); }, console.warn);
   if (flyby && isLent && !asked && await trip.resume().catch(console.warn)) {
+    // A reload in the middle of a round left it open. The thief keeps the loot.
+    if ((await trip.round())?.over === false) await trip.settle(false).then(save, console.warn);
     await show();
     say("Pick how to play.");
     enable(away);
   } else if (isLent) {
-    say(`${flyby ? "The session doesn't have your game ready" : "Can't reach the session"}. Bring your game home, which takes about an hour if the session doesn't answer.`);
+    fail(`${flyby ? "The session doesn't have your game ready" : "Can't reach the session"}. Bring your game home, which takes about an hour if the session doesn't answer.`);
     enable(["home"]);
   } else if (flyby) {
     say(AT_HOME);
     enable(["over"]);
-  } else say("Can't reach the session. Start it, then reload the page.");
+  } else fail("Can't reach the session. Start it, then reload the page.");
 } catch (e) {
-  say(why(e));
+  fail(why(e));
   enable(["home"]);
 }

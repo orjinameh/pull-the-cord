@@ -54,6 +54,7 @@ const ready = (id) => !$(id).disabled && $(id).ariaDisabled !== "true";
 async function until(test) {
   for (let i = 0; i < 600; i++) {
     if (test()) return;
+    if (d.failed) throw new Error(d.failed);
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("timed out");
@@ -81,7 +82,7 @@ async function choose(mode) {
       d.mode = mode;
     }
   } catch {
-    $("notice").textContent = "That took too long. Reload and try again.";
+    $("notice").textContent = d.failed ?? "That took too long. Reload and try again.";
   } finally {
     choosing = false;
     cta.removeAttribute("aria-busy");

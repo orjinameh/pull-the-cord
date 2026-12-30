@@ -15,7 +15,7 @@ const LEVELS = {
   hard: { rest: 150, spread: 1400, burst: 100, hot: 0 },
 };
 
-export function addBot(trip: Trip, queue: (work: () => Promise<unknown>) => Promise<unknown>, say: (text: string) => void) {
+export function addBot(trip: Trip, queue: (work: () => Promise<unknown>) => Promise<unknown>, say: (text: string) => void, fail: (text: string) => void) {
   const button = document.createElement("button");
   button.id = "bot";
   button.textContent = "Play vs bot";
@@ -28,6 +28,7 @@ export function addBot(trip: Trip, queue: (work: () => Promise<unknown>) => Prom
     if (button.ariaDisabled === "true" || trip.delegation === undefined) return;
     const mine = ++turn;
     const delegation = trip.delegation;
+    delete document.body.dataset.failed;
     say("The bot is taking the thief's seat");
     try {
       const player = trip.flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
@@ -59,7 +60,7 @@ export function addBot(trip: Trip, queue: (work: () => Promise<unknown>) => Prom
         }
       }
     } catch (e) {
-      say(whyNot(e));
+      fail(whyNot(e));
     }
   });
 }

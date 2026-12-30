@@ -87,6 +87,7 @@ async function play() {
   button.addEventListener("pointerdown", async (e) => {
     if (!live || held) return;
     clearTimeout(off);
+    button.textContent = label;
     if (hotRound === number && Date.now() < hotUntil) {
       hotUntil = 0;
       await call(burn).catch(console.warn);
